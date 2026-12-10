@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daftar Tugas</title>
+<style>
+:root{--bg:#eef2f7;--surface:#fff;--ink:#17243a;--muted:#5d6b82;--line:#cfd8e6;--accent:#2450c7;--on:#fff;--late:#c0262d;--soon:#a65f00;--done:#1d7a4c;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#101725;--surface:#1a2336;--ink:#e8edf6;--muted:#9eabc2;--line:#31405c;--accent:#8aa8ff;--on:#101725;--late:#ff8085;--soon:#f2b35a;--done:#6fd3a0;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:600px;margin:auto;padding:24px 16px 48px}
+h1{margin:0;font-size:2rem}
+#ringkas{margin:0 0 20px;color:var(--muted)}
+form{background:var(--surface);padding:16px;border-radius:12px;display:grid;gap:10px}
+label{display:grid;gap:4px;font-size:.9rem;color:var(--muted)}
+input,textarea,button{font:inherit;font-size:16px;border-radius:8px;border:1px solid var(--line);padding:10px;background:var(--surface);color:var(--ink);width:100%}
+button{cursor:pointer;width:auto}
+.utama{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
+.baris{display:flex;gap:8px;flex-wrap:wrap}
+.filter{margin:20px 0 12px}
+.filter button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:600}
+ul{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+li{background:var(--surface);border-radius:12px;padding:14px;border-left:6px solid var(--accent)}
+li.late{border-color:var(--late)}li.soon{border-color:var(--soon)}li.done{border-color:var(--done)}
+li h2{margin:0;font-size:1.05rem;overflow-wrap:anywhere}
+li.done h2{text-decoration:line-through;color:var(--muted)}
+li p{margin:4px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.waktu{font-size:.9rem;color:var(--muted)}
+.late .waktu{color:var(--late);font-weight:600}.soon .waktu{color:var(--soon);font-weight:600}
+li .baris{margin-top:8px}
+li button{padding:6px 12px}
+#kosong{text-align:center;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Daftar Tugas</h1>
+  <p id="ringkas"></p>
+
+  <form id="form">
+    <label>Nama tugas<input id="judul" required maxlength="100"></label>
+    <label>Catatan (boleh kosong)<textarea id="catatan" rows="2"></textarea></label>
+    <label>Deadline<input id="deadline" type="datetime-local" required></label>
+    <div class="baris">
+      <button class="utama" id="simpan">Tambah tugas</button>
+      <button type="button" id="batal" hidden>Batal</button>
+    </div>
+  </form>
+
+  <div class="baris filter" id="filter">
+    <button data-f="semua" aria-pressed="true">Semua</button>
+    <button data-f="aktif" aria-pressed="false">Belum selesai</button>
+    <button data-f="selesai" aria-pressed="false">Selesai</button>
+  </div>
+
+  <ul id="daftar"></ul>
+  <p id="kosong">Belum ada tugas di sini.</p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const KUNCI = "daftar-tugas-v1";
+let tugas = [], editId = null, filter = "semua";
+
+try { tugas = JSON.parse(localStorage.getItem(KUNCI)) || []; } catch (e) {}
+
+function simpanData() {
+  try { localStorage.setItem(KUNCI, JSON.stringify(tugas)); }
+  catch (e) { alert("Data tidak bisa disimpan di browser ini."); }
+}
+
+function sisaWaktu(t) {
+  const selisih = new Date(t.deadline) - Date.now();
+  const menit = Math.floor(Math.abs(selisih) / 60000);
+  const teks = menit >= 1440 ? Math.floor(menit / 1440) + " hari"
+             : menit >= 60 ? Math.floor(menit / 60) + " jam"
+             : menit + " menit";
+  if (t.selesai) return ["done", "Selesai"];
+  if (selisih < 0) return ["late", "Terlambat " + teks];
+  return [selisih < 86400000 ? "soon" : "", teks + " lagi"];
+}
+
+function el(tag, teks, kelas) {
+  const e = document.createElement(tag);
+  if (teks) e.textContent = teks;
+  if (kelas) e.className = kelas;
+  return e;
+}
+
+function tombol(teks, aksi) {
+  const b = el("button", teks);
+  b.type = "button";
+  b.onclick = aksi;
+  return b;
+}
+
+function tampil() {
+  const list = tugas
+    .filter(t => filter === "semua" || (filter === "selesai") === t.selesai)
+    .sort((a, b) => a.selesai - b.selesai || a.deadline.localeCompare(b.deadline));
+
+  $("daftar").replaceChildren(...list.map(t => {
+    const [kelas, status] = sisaWaktu(t);
+    const li = el("li", "", kelas);
+    const tgl = new Date(t.deadline).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
+    li.append(el("h2", t.judul));
+    if (t.catatan) li.append(el("p", t.catatan));
+    li.append(el("div", tgl + " (" + status + ")", "waktu"));
+
+    const aksi = el("div", "", "baris");
+    aksi.append(
+      tombol(t.selesai ? "Batalkan selesai" : "Selesai", () => {
+        t.selesai = !t.selesai; simpanData(); tampil();
+      }),
+      tombol("Edit", () => {
+        editId = t.id;
+        $("judul").value = t.judul;
+        $("catatan").value = t.catatan;
+        $("deadline").value = t.deadline;
+        $("simpan").textContent = "Simpan perubahan";
+        $("batal").hidden = false;
+        $("form").scrollIntoView({ behavior: "smooth" });
+      }),
+      tombol("Hapus", () => {
+        if (!confirm('Hapus tugas "' + t.judul + '"?')) return;
+        tugas = tugas.filter(x => x.id !== t.id);
+        if (editId === t.id) resetForm();
+        simpanData(); tampil();
+      })
+    );
+    li.append(aksi);
+    return li;
+  }));
+
+  $("kosong").hidden = list.length > 0;
+  $("ringkas").textContent = tugas.filter(t => !t.selesai).length + " tugas belum selesai";
+}
+
+function resetForm() {
+  editId = null;
+  $("form").reset();
+  $("simpan").textContent = "Tambah tugas";
+  $("batal").hidden = true;
+}
+
+$("form").onsubmit = e => {
+  e.preventDefault();
+  const data = {
+    judul: $("judul").value.trim(),
+    catatan: $("catatan").value.trim(),
+    deadline: $("deadline").value
+  };
+  if (!data.judul) return;
+  const lama = tugas.find(t => t.id === editId);
+  if (lama) Object.assign(lama, data);
+  else tugas.push({ id: Date.now(), selesai: false, ...data });
+  resetForm(); simpanData(); tampil();
+};
+
+$("batal").onclick = resetForm;
+
+$("filter").onclick = e => {
+  if (!e.target.dataset.f) return;
+  filter = e.target.dataset.f;
+  [...$("filter").children].forEach(b => b.setAttribute("aria-pressed", b === e.target));
+  tampil();
+};
+
+tampil();
+setInterval(tampil, 60000);
+</script>
+</body>
+</html>
